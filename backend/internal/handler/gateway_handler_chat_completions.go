@@ -250,7 +250,7 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 					markOpsRoutingCapacityLimitedIfNoAvailable(c, err)
 				}
 				if !cls.ModelNotFound {
-					cls.Message = "No available accounts: " + err.Error()
+					recordNoAvailableAccountsErrorForOps(c, err)
 				}
 				cls = customizeCompositeNoAccountResponse(c, schedAPIKey, err, cls)
 				h.chatCompletionsStreamingAwareError(c, cls.Status, cls.ErrType, cls.Message, streamStarted)
@@ -276,9 +276,9 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 					}
 					respondCompositePoolAttemptPolicyFailure(c, lastPolicyFailure, streamAwareWrite)
 				} else if streamStarted {
-					h.handleStreamingAwareError(c, http.StatusBadGateway, "server_error", "All available accounts exhausted", true)
+					h.handleStreamingAwareError(c, http.StatusBadGateway, "server_error", "Upstream service temporarily unavailable", true)
 				} else {
-					h.chatCompletionsErrorResponse(c, http.StatusBadGateway, "server_error", "All available accounts exhausted")
+					h.chatCompletionsErrorResponse(c, http.StatusBadGateway, "server_error", "Upstream service temporarily unavailable")
 				}
 				return
 			}
@@ -358,7 +358,8 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 		if !selection.Acquired {
 			if selection.WaitPlan == nil {
 				markOpsRoutingCapacityLimited(c)
-				h.chatCompletionsStreamingAwareError(c, http.StatusServiceUnavailable, "api_error", "No available accounts", streamStarted)
+				recordNoAvailableAccountsReasonForOps(c, noAvailableAccountsReasonNoSlot)
+				h.chatCompletionsStreamingAwareError(c, http.StatusServiceUnavailable, "api_error", noAvailableAccountsClientMessage, streamStarted)
 				return
 			}
 			accountReleaseFunc, err = h.concurrencyHelper.AcquireAccountSlotWithWaitTimeout(
@@ -385,7 +386,8 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 			reqLog.Debug("gateway.cc.account_slot_profit_vetoed", zap.Int64("account_id", account.ID), zap.String("reason", reason))
 			if fs.RecordProfitVeto(account.ID) == FailoverExhausted {
 				reqLog.Warn("gateway.cc.profit_veto_attempts_exhausted", zap.Int("profit_veto_count", fs.ProfitVetoCount()))
-				h.chatCompletionsStreamingAwareError(c, http.StatusServiceUnavailable, "api_error", profitVetoExhaustedMessage, streamStarted)
+				recordNoAvailableAccountsReasonForOps(c, profitVetoExhaustedReason)
+				h.chatCompletionsStreamingAwareError(c, http.StatusServiceUnavailable, "api_error", noAvailableAccountsClientMessage, streamStarted)
 				return
 			}
 			continue
@@ -721,5 +723,6 @@ func (h *GatewayHandler) handleCCFailoverExhausted(c *gin.Context, lastErr *serv
 		writeError(http.StatusBadGateway, "upstream_error", service.OpenAISilentRefusalClientMessage())
 		return
 	}
-	writeError(statusCode, "server_error", "All available accounts exhausted")
+	_, _, message := h.mapUpstreamError(statusCode)
+	writeError(statusCode, "server_error", message)
 }

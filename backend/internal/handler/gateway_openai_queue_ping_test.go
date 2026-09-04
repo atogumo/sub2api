@@ -341,7 +341,7 @@ func TestGatewayMessagesErrorAfterQueuePing(t *testing.T) {
 		wantType    string
 		wantMessage string
 	}{
-		{"no available accounts", nil, "", "adaptive", "api_error", "No available accounts: "},
+		{"no available accounts", nil, "", "adaptive", "api_error", "Service temporarily unavailable"},
 		{"unsupported settings", []*service.Account{account}, "", "disabled", "invalid_request_error", "claude-opus-5-5 requires adaptive thinking; omit thinking or use thinking.type=adaptive and output_config.effort"},
 		{"blocked beta", []*service.Account{account}, "blocked-beta", "adaptive", "invalid_request_error", "\x1b[31mask <admin> & retry"},
 	} {
@@ -470,6 +470,6 @@ func TestHandleCCFailoverExhaustedAfterQueueHeartbeat(t *testing.T) {
 		require.True(t, gatewayStreamHasOnlyHeartbeats(c))
 		(&GatewayHandler{}).handleResponsesFailoverExhausted(c, &service.UpstreamFailoverError{StatusCode: http.StatusBadGateway}, true)
 		require.Contains(t, w.Body.String(), "event: response.failed\n")
-		require.Contains(t, w.Body.String(), "All available accounts exhausted")
+		require.Contains(t, w.Body.String(), "Upstream service temporarily unavailable")
 	})
 }
